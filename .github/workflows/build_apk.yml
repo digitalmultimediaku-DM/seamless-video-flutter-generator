@@ -22,7 +22,7 @@ jobs:
 
       - name: Initialize Android Platform & Permissions
         run: |
-          flutter create --platforms=android --org com.digitalmediaku .
+          flutter create --platforms=android --org com.dmku.studio .
 
           cat > android/build.gradle.kts << 'EOF'
           allprojects {
@@ -81,16 +81,18 @@ jobs:
             sed -i 's/targetSdk flutter.targetSdkVersion/targetSdk 35/g' android/app/build.gradle
           fi
 
+          sed -i 's/android:label="[^"]*"/android:label="Seamless AI Video Studio"/' android/app/src/main/AndroidManifest.xml
           sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
 
       - name: Install Dependencies & Build Release APK
         run: |
           flutter pub get
-          flutter build apk --release --no-tree-shake-icons
+          flutter build apk --release --no-tree-shake-icons --target-platform android-arm64 --split-per-abi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Seamless-AI-Video-Studio-Native-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: Seamless-AI-Video-Studio-arm64
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          compression-level: 0
           if-no-files-found: error
