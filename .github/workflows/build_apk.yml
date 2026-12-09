@@ -24,12 +24,38 @@ jobs:
         run: |
           flutter create --platforms=android --org com.digitalmediaku .
 
-          # Timpa build.gradle.kts root agar tidak ada evaluationDependsOn
+          # Timpa build.gradle.kts root: tanpa evaluationDependsOn,
+          # dan paksa semua plugin memakai compileSdk 36
           cat > android/build.gradle.kts << 'EOF'
           allprojects {
               repositories {
                   google()
                   mavenCentral()
+              }
+          }
+
+          subprojects {
+              afterEvaluate {
+                  val ext = extensions.findByName("android")
+                  if (ext != null) {
+                      try {
+                          val m1 = ext.javaClass.methods.firstOrNull {
+                              it.name == "setCompileSdk" && it.parameterCount == 1
+                          }
+                          val m2 = ext.javaClass.methods.firstOrNull {
+                              it.name == "setCompileSdkVersion" &&
+                                  it.parameterCount == 1 &&
+                                  it.parameterTypes[0] == Int::class.javaPrimitiveType
+                          }
+                          if (m1 != null) {
+                              m1.invoke(ext, 36)
+                          } else if (m2 != null) {
+                              m2.invoke(ext, 36)
+                          }
+                      } catch (e: Exception) {
+                          println("compileSdk override skipped for ${project.name}: ${e.message}")
+                      }
+                  }
               }
           }
           EOF
