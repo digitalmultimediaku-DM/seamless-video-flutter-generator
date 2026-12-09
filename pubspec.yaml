@@ -1,0 +1,25 @@
+name: seamless_video_studio
+description: Seamless AI Video Generator & Local FFmpeg Stitcher
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  file_picker: ^8.0.0
+  path_provider: ^2.1.2
+  shared_preferences: ^2.2.2
+  ffmpeg_kit_flutter_new: ^1.6.1
+  share_plus: ^10.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
