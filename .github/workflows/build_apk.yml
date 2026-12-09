@@ -24,14 +24,20 @@ jobs:
         run: |
           flutter create --platforms=android --org com.digitalmediaku .
 
-          # Timpa build.gradle.kts root: tanpa evaluationDependsOn,
-          # dan paksa semua plugin memakai compileSdk 36
           cat > android/build.gradle.kts << 'EOF'
           allprojects {
               repositories {
                   google()
                   mavenCentral()
               }
+          }
+
+          val newBuildDir: Directory = rootProject.layout.buildDirectory.dir("../../build").get()
+          rootProject.layout.buildDirectory.value(newBuildDir)
+
+          subprojects {
+              val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
+              project.layout.buildDirectory.value(newSubprojectBuildDir)
           }
 
           subprojects {
@@ -87,3 +93,4 @@ jobs:
         with:
           name: Seamless-AI-Video-Studio-Native-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
