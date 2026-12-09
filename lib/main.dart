@@ -60,6 +60,13 @@ class SceneItem {
   });
 }
 
+class _VeoAttempt {
+  final String label;
+  final bool withImage;
+  final String aspectRatio;
+  const _VeoAttempt(this.label, this.withImage, this.aspectRatio);
+}
+
 class StudioHomePage extends StatefulWidget {
   const StudioHomePage({super.key});
 
@@ -81,6 +88,13 @@ class _StudioHomePageState extends State<StudioHomePage> {
       'https://generativelanguage.googleapis.com/v1beta/models/veo-2.0-generate-001:predictLongRunning';
   static const int _pollIntervalSeconds = 10;
   static const int _maxPollAttempts = 60;
+
+  // Urutan percobaan jika server menolak (HTTP 400).
+  static const List<_VeoAttempt> _attempts = [
+    _VeoAttempt('dengan gambar awal, 9:16', true, '9:16'),
+    _VeoAttempt('tanpa gambar awal, 9:16', false, '9:16'),
+    _VeoAttempt('tanpa gambar awal, 16:9', false, '16:9'),
+  ];
 
   @override
   void initState() {
@@ -180,11 +194,11 @@ class _StudioHomePageState extends State<StudioHomePage> {
     return null;
   }
 
-  // Kirim permintaan render ke server. imageB64 boleh null (tanpa gambar awal).
   Future<http.Response> _submitVeoRequest(
     Uri uri,
     String prompt,
     String? imageB64,
+    String aspectRatio,
   ) {
     final instance = <String, dynamic>{'prompt': prompt};
     if (imageB64 != null) {
@@ -198,7 +212,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'instances': [instance],
-        'parameters': {'aspectRatio': '9:16'},
+        'parameters': {'aspectRatio': aspectRatio},
       }),
     );
   }
@@ -238,6 +252,9 @@ class _StudioHomePageState extends State<StudioHomePage> {
     return null;
   }
 
+  String _shortBody(String body) =>
+      body.length > 600 ? '${body.substring(0, 600)}...' : body;
+
   Future<void> _generateSceneWithAI(int index) async {
     final apiKey = _apiKeyController.text.trim();
     final endpoint = _endpointController.text.trim();
@@ -253,7 +270,6 @@ class _StudioHomePageState extends State<StudioHomePage> {
     });
 
     try {
-      // Frame terakhir scene sebelumnya sebagai gambar awal (jika ada).
       String? prevFrameB64;
       if (index > 0 && _scenes[index - 1].lastFramePath != null) {
         final prevFile = File(_scenes[index - 1].lastFramePath!);
@@ -269,20 +285,30 @@ class _StudioHomePageState extends State<StudioHomePage> {
       });
       final prompt = _scenes[index].prompt;
 
-      var response =
-          await _submitVeoRequest(submitUri, prompt, prevFrameB64);
+      http.Response? response;
+      String log = '';
 
-      // Jika server menolak gambar awal, coba ulang tanpa gambar.
-      if (response.statusCode == 400 && prevFrameB64 != null) {
-        _appendLog(
-            'Server menolak gambar awal. Mencoba ulang tanpa gambar... '
-            'Detail: ${response.body}');
-        response = await _submitVeoRequest(submitUri, prompt, null);
+      for (final attempt in _attempts) {
+        if (attempt.withImage && prevFrameB64 == null) continue;
+        _setSceneStatus(index, 'Mengirim (${attempt.label})...');
+        response = await _submitVeoRequest(
+          submitUri,
+          prompt,
+          attempt.withImage ? prevFrameB64 : null,
+          attempt.aspectRatio,
+        );
+        if (response.statusCode == 200 || response.statusCode == 201) break;
+
+        log += 'Percobaan ${attempt.label} -> ${response.statusCode}: '
+            '${_shortBody(response.body)}\n\n';
+        if (response.statusCode != 400) break;
       }
 
-      if (response.statusCode != 200 && response.statusCode != 201) {
-        _setSceneStatus(index, 'Gagal (${response.statusCode})');
-        _appendLog('API Error ${response.statusCode}: ${response.body}');
+      if (response == null ||
+          (response.statusCode != 200 && response.statusCode != 201)) {
+        final code = response?.statusCode ?? 0;
+        _setSceneStatus(index, 'Gagal ($code)');
+        _appendLog('API Error $code\n\n$log');
         return;
       }
 
@@ -293,7 +319,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
         final opName = data['name']?.toString();
         if (opName == null) {
           _setSceneStatus(index, 'Error');
-          _appendLog('Respons server tidak berisi nama operasi: ${response.body}');
+          _appendLog('Respons server tidak berisi nama operasi:\n${response.body}');
           return;
         }
 
@@ -319,7 +345,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
           if (pollResponse.statusCode != 200) {
             _setSceneStatus(index, 'Gagal (${pollResponse.statusCode})');
             _appendLog(
-                'Polling error ${pollResponse.statusCode}: ${pollResponse.body}');
+                'Polling error ${pollResponse.statusCode}:\n${pollResponse.body}');
             return;
           }
 
@@ -327,8 +353,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
           if (op['done'] == true) {
             if (op['error'] != null) {
               _setSceneStatus(index, 'Gagal');
-              _appendLog(
-                  'Server menolak permintaan: ${jsonEncode(op['error'])}');
+              _appendLog('Server menolak permintaan:\n${jsonEncode(op['error'])}');
               return;
             }
             videoUrl = _extractVideoUri(op);
@@ -337,7 +362,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
               _setSceneStatus(index, 'Ditolak');
               _appendLog(reason != null
                   ? 'Video diblokir filter keamanan: $reason'
-                  : 'Operasi selesai tetapi video tidak ditemukan.');
+                  : 'Operasi selesai tetapi video tidak ditemukan:\n${pollResponse.body}');
               return;
             }
             break;
@@ -363,7 +388,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
       if (downloadResponse.statusCode != 200) {
         _setSceneStatus(index, 'Gagal unduh (${downloadResponse.statusCode})');
         _appendLog(
-            'Gagal mengunduh video: ${downloadResponse.statusCode} ${downloadResponse.body}');
+            'Gagal mengunduh video: ${downloadResponse.statusCode}\n${downloadResponse.body}');
         return;
       }
 
@@ -430,7 +455,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
         _appendLog('SUKSES! Video master tersimpan di:\n$outputPath');
       } else {
         final logs = await session.getOutput();
-        _appendLog('FFmpeg gagal menggabungkan video: $logs');
+        _appendLog('FFmpeg gagal menggabungkan video:\n$logs');
       }
     } catch (e) {
       _appendLog('Error saat stitching FFmpeg: $e');
@@ -637,11 +662,16 @@ class _StudioHomePageState extends State<StudioHomePage> {
                   const LinearProgressIndicator(),
                   const SizedBox(height: 8),
                 ],
-                Text(
-                  _statusLog,
-                  style: const TextStyle(fontSize: 12, color: Colors.white70),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
+                // Pesan status bisa digulir dan dipilih (disalin) penuh.
+                SizedBox(
+                  height: 120,
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      _statusLog,
+                      style: const TextStyle(
+                          fontSize: 12, color: Colors.white70),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Row(
